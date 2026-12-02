@@ -55,14 +55,15 @@ Application code lives inside `site/` in the project. The git repository lives i
 ## Project Setup (New and Existing)
 
 1. `powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.claude\skills\leader-of-gemini\scripts\init-project.ps1" -Target <project folder>`
-2. Clarify the spec with the user and fill in `PROJECT.md` (concept, tech stack, data model, pages, design, SEO, security, phase plan, decisions; resolve ambiguities with defaults and record them in `## Decisions`).
-3. Fill in `GEMINI.md` section 5 (`Project Stack`: language/framework, approved packages, database name, security rules).
-4. Write phase tasks into `.ai/tasks/F1.md …` upfront (deliverables, tests, acceptance criteria).
-5. Send the `F0` task (environment verification + architecture proposal, no code) and launch Gemini.
+2. Identify the project: if code exists, run `.ai\detect-project.ps1 -Write` (recognizes Laravel/PHP, .NET, Node, Python, Go, Rust, Swift, Android; writes `.ai/check.json`). **If it reports `unknown`, the folder is empty, or the stack is unclear** (language/framework, database, how to run/test/deploy, target platform), ask the user with `AskUserQuestion` in their language (one round, up to 4 questions; skip what the code already answers) before steps 3–4, and shape `PROJECT.md`, `GEMINI.md` section 5 and `.ai/check.json` from the answers. Never guess the stack silently.
+3. Clarify the spec with the user and fill in `PROJECT.md` (concept, tech stack, data model, pages, design, SEO, security, phase plan, decisions; resolve ambiguities with defaults and record them in `## Decisions`).
+4. Fill in `GEMINI.md` section 5 (`Project Stack`: language/framework, approved packages, database name, security rules).
+5. Write phase tasks into `.ai/tasks/F1.md …` upfront (deliverables, tests, acceptance criteria).
+6. Send the `F0` task (environment verification + architecture proposal, no code) and launch Gemini.
 
 **Existing project (if folder cannot be moved):** install the kit directly into the application folder (`-Target <app>`), run `detect-project.ps1 -Dir '.' -Write`, and exclude coordination files via `.git/info/exclude` (`/CHANNEL.md`, `/PROJECT.md`, `/GEMINI.md`, `/.ai/`). Adjust `site\` examples in `GEMINI.md` to the root and instruct Gemini not to touch secrets in parent folders (session files, keystores). If git is not initialized, verify `.gitignore` covers secrets, then run `git init` and create a baseline commit.
 
-**Existing database:** if a local DB comes from earlier sessions, run `php .ai\schema-diff.php .` in `F0` to compare the live schema against migrations. Since SQLite does not create `fullText(...)` indexes, compare them separately against live indexes; add missing columns/indexes without wiping data (missing columns or `FULLTEXT` indexes cause 500 errors only on the live site, not in tests).
+**Existing database:** if a local DB comes from earlier sessions, check it against migrations in `F0`. ASP.NET / EF Core: `dotnet ef migrations list` (unapplied ones show `(Pending)`) and `dotnet ef migrations has-pending-model-changes` (EF Core 8+; model changed without a migration). Laravel: run `php .ai\schema-diff.php .` to compare the live schema against migrations. Since SQLite does not create `fullText(...)` indexes, compare them separately against live indexes; add missing columns/indexes without wiping data (missing columns or `FULLTEXT` indexes cause 500 errors only on the live site, not in tests).
 
 ## Loop
 
