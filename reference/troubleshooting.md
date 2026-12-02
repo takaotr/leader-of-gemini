@@ -5,13 +5,13 @@
 ## Exit codes and general status
 
 - A notification arrives when `run-gemini.ps1` finishes. The final line of output is `REPORT #NNN sent` or `BLOCKED: …`.
-- Exit codes: `10` = not Gemini's turn, `11` = another `agy` run is active, `12` = `agy.exe` not found, `13` = all profiles exhausted and reset exceeds `-QuotaWaitHours`, `14` = invalid model (`agy models` is printed; fix with `/change-gemini-model`, `model.ps1 set`, `-Model`, or `LEADER_OF_GEMINI_MODEL`), `15` = no eligible account (verify in a browser, then run `/add-google-account`).
+- Exit codes: `10` = not Gemini's turn, `11` = another `agy` run is active, `12` = `agy.exe` not found, `13` = all profiles exhausted and reset exceeds `-QuotaWaitHours`, `14` = invalid model (`agy models` is printed; fix with `/change-gemini-model`, `model.ps1 set`, `-Model`, or `LEADER_OF_GEMINI_MODEL`), `15` = no eligible account (verify in a browser, then run `/add-google-account`), `16` = network still down.
 - `jetski: no output produced — a tool required the "command" permission…` → `agy` settings were not loaded and fell back to prompt mode. Check the latest log under `~/.gemini/antigravity-cli/log/` for `failed to load cli settings`. A single invalid key invalidates the entire file. Backup template is in `templates/agy-settings.json`.
 
 ## Quotas and account profiles (`account.ps1`, local)
 
 - **Quota (automatic):** if `run-gemini.ps1` sees Google's quota error (`Individual quota reached … Resets in 4h 23m`):
-  - Marks the active profile with its reset timestamp (`account.ps1 exhausted`).
+  - Marks the active profile with its reset timestamp (`account.ps1 exhausted`; 5 hours if the message has no duration).
   - Switches to a profile with open quota via `account.ps1 switch` and resumes with `--continue`.
   - If all profiles are exhausted, waits for the earliest reset (up to `-QuotaWaitHours`, default 6 hours). If longer, exits with `13`; notify the user and restart Gemini at reset time with `-Continue`.
 - **Ineligible account:** `Eligibility check failed: Your current account is not eligible for Antigravity` → `run-gemini.ps1` marks the active profile ineligible (`account.ps1 ineligible`, shown as `needs verification` in `account.ps1 list`), skips it via `account.ps1 switch`, and retries with the next eligible profile. If no eligible profile remains (or none are saved), it exits with `15` (`BLOCKED: no eligible account - verify the account in the browser, then run /add-google-account`). Verify the account in a browser, then run `/add-google-account` to re-save it and clear the flag.
@@ -31,7 +31,9 @@
 
 ## Network, processes, and recovery
 
-- **Network error** (`There was a network issue connecting to the server`, `connectex`, `"retryable":true`, exit `3`): a connection problem, not Gemini. Check `git status` for unfinished work, test reachability of the Google API host (`Invoke-WebRequest https://daily-cloudcode-pa.googleapis.com` → 404 confirms reachability), then re-run the same task (with `-Continue` if partial work exists). Message the user only if it persists.
+- **Network error (automatic):** if `agy` stops on a connection error (`There was a network issue connecting to the server`, `dial tcp`, `no such host`, `connectex`), `run-gemini.ps1` prints `NETWORK: connection lost`, probes the Google API host every minute, and resumes with `--continue` once it answers (`-NetworkWaitHours`, default 6; `-NetworkMaxRetries`, default 10). No account is marked or switched. Do not use `"retryable":true` to recognize it: quota errors carry the same flag.
+- **Exit `16`:** the network did not return in time or kept failing. Check `git status` for unfinished work, test the host (`Invoke-WebRequest https://daily-cloudcode-pa.googleapis.com` → 404 confirms reachability), then re-run with `-Continue`. Message the user only if it persists.
+- **Watchdog 4 while waiting:** a quota or network wait also looks idle. If the `run-gemini.ps1` output ends with `QUOTA: waiting` or `NETWORK: connection lost`, leave it running.
 - **Watchdog 5 (stuck command):** inspect the process command line (interactive prompt such as a `migrate` confirmation when `APP_ENV=production`, or a DB lock). Terminate the process, post the reason via `send.ps1 -From CLAUDE -Type NOTE -Turn GEMINI -File <draft.md>`, and re-run Gemini.
 - Never use `--dangerously-skip-permissions`; Claude Code's safety check ("Create Unsafe Agents") blocks it. Do not attempt to bypass it—ask the user.
 - Never run `agy` simultaneously with a Gemini session in the Antigravity desktop app (file conflicts).

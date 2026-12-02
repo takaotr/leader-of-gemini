@@ -3,8 +3,9 @@
 # Permissions: ~/.gemini/antigravity-cli/settings.json (allow/deny lists). File edits run with --mode accept-edits.
 # Model priority: -Model > $env:LEADER_OF_GEMINI_MODEL > config.json > agy default (--model omitted).
 # Usage: powershell -NoProfile -ExecutionPolicy Bypass -File .ai\run-gemini.ps1 [-Model <id>] [-ShowModel] [-Continue] [-TimeoutMin 45] [-Extra "extra instruction"]
-# Exit codes: agy exit code; 10 = not Gemini's turn, 11 = another agy run is active, 12 = agy.exe not found, 13 = all quotas exhausted and reset too far, 14 = invalid model, 15 = no eligible account
+# Exit codes: agy exit code; 10 = not Gemini's turn, 11 = another agy run is active, 12 = agy.exe not found, 13 = all quotas exhausted and reset too far, 14 = invalid model, 15 = no eligible account, 16 = network still down
 # Quota / eligibility: if output matches Google's quota or eligibility error, marks the profile, switches via account.ps1 (or waits for reset), and resumes with --continue.
+# Network: if agy stops on a connection error, waits until the Google API host answers again and resumes with --continue.
 param(
     [string]$Model = '',
     [int]$TimeoutMin = 45,
@@ -12,6 +13,9 @@ param(
     [string]$Extra = '',
     [string]$Prompt = '',         # if given, overrides standard prompt and skips TURN check (tests/custom tasks)
     [double]$QuotaWaitHours = 6,  # max hours to wait if all profiles are exhausted; exits 13 if longer
+    [double]$NetworkWaitHours = 6, # max hours to wait for one network outage; exits 16 if longer
+    [int]$NetworkRetrySec = 60,   # seconds between reachability probes
+    [int]$NetworkMaxRetries = 10, # max network resumes per run; exits 16 if exceeded
     [switch]$ShowModel            # prints resolved model and source, exits without checking TURN or running agy
 )
 
@@ -57,9 +61,13 @@ $Extra
 if ($Prompt) { $taskPrompt = $Prompt }
 
 $accountScript = Join-Path $PSScriptRoot 'account.ps1'
-# Google quota & eligibility error patterns
-$quotaPattern = 'Individual quota reached|weekly quota|5.hour|one.week|Resets? in|RESOURCE_EXHAUSTED'
+# Google quota & eligibility error patterns. Generic phrases count only on agy's own error lines, so Gemini's prose cannot trigger a rotation.
+$quotaPattern = '(?m)Individual quota reached|RESOURCE_EXHAUSTED|^(error|AGY_ERROR):.*(weekly quota|5.hour|one.week|Resets? in)'
 $eligibilityPattern = 'Eligibility check failed'
+# Connection errors only: quota errors also carry "retryable":true, so that flag cannot identify a network problem
+$networkPattern = 'There was a network issue connecting to the server|AGY_ERROR:.*(dial tcp|no such host|connectex|connection reset|connection refused|i/o timeout|TLS handshake timeout)'
+$accountErrorPattern = 'RESOURCE_EXHAUSTED|Individual quota reached|Eligibility check failed'
+$networkRetries = 0
 
 $initialPrompt = $taskPrompt
 $startTime = Get-Date
@@ -81,6 +89,28 @@ try {
         if ($output -match 'invalid model selection') { $code = 14; break }
         if ($output -match 'REPORT #\d+ sent') { break }
 
+        if ($code -ne 0 -and $output -match $networkPattern -and $output -notmatch $accountErrorPattern) {
+            # The report may already be in the channel if the connection dropped right after send.ps1
+            if (-not $Prompt -and [System.IO.File]::ReadAllText($channel, [System.Text.Encoding]::UTF8) -notmatch '(?m)^TURN:\s*GEMINI\s*$') {
+                Write-Output 'NETWORK: connection lost after the report was sent; nothing to resume.'
+                $code = 0
+                break
+            }
+            $networkRetries++
+            if ($networkRetries -gt $NetworkMaxRetries) { Write-Output "NETWORK: still failing after $NetworkMaxRetries retries."; $code = 16; break }
+            Write-Output "NETWORK: connection lost at $(Get-Date -Format 'HH:mm'); waiting up to $NetworkWaitHours h (retry $networkRetries/$NetworkMaxRetries)"
+            $lostAt = Get-Date
+            do {
+                Start-Sleep -Seconds $NetworkRetrySec
+                $online = Test-GoogleApi
+            } until ($online -or ((Get-Date) - $lostAt).TotalHours -ge $NetworkWaitHours)
+            if (-not $online) { $code = 16; break }
+            Write-Output ("NETWORK: back after {0:N0} min; resuming" -f ((Get-Date) - $lostAt).TotalMinutes)
+            $Continue = $true
+            $taskPrompt = "Run interrupted by a network error. Continue from where you left off; do not discard changes in the working tree.`n" + $initialPrompt
+            continue
+        }
+
         $isEligibility = $output -match $eligibilityPattern
         $isQuota = (-not $isEligibility) -and ($output -match $quotaPattern)
         if (-not $isEligibility -and -not $isQuota) { break }
@@ -91,7 +121,10 @@ try {
         } else {
             # Quota hit: mark current profile exhausted, switch to an open one, or wait for reset. Then resume.
             $resetsIn = [regex]::Match($output, 'Resets? in\s+([\dwdhms ]+)').Groups[1].Value
-            $marked = & powershell -NoProfile -ExecutionPolicy Bypass -File $accountScript exhausted -ResetsIn $resetsIn
+            # PowerShell 5.1 drops empty arguments: omit -ResetsIn when the message has no duration (account.ps1 then uses its default)
+            $markArgs = @('exhausted')
+            if ($resetsIn.Trim()) { $markArgs += @('-ResetsIn', $resetsIn.Trim()) }
+            $marked = & powershell -NoProfile -ExecutionPolicy Bypass -File $accountScript @markArgs
             Write-Output $marked
         }
 
@@ -135,5 +168,8 @@ if ($code -eq 14) {
 }
 if ($code -eq 15) {
     Write-Output 'BLOCKED: no eligible account - verify the account in the browser, then run /add-google-account'
+}
+if ($code -eq 16) {
+    Write-Output 'BLOCKED: network still down - check the internet connection, then re-run with -Continue'
 }
 exit $code

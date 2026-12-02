@@ -1,4 +1,4 @@
-# run-gemini.ps1 account rotation test-mode scenarios (quota + eligibility); never touches real credentials or agy.exe.
+# run-gemini.ps1 account rotation test-mode scenarios (quota + eligibility) and network resume; never touches real credentials or agy.exe.
 $ErrorActionPreference = 'Stop'
 $site = Split-Path -Parent $PSScriptRoot
 $initScript = Join-Path $site 'scripts\init-project.ps1'
@@ -136,10 +136,13 @@ if (Test-Path $callsFile) {
 $callNo = $prevCalls.Count + 1
 Add-Content -Path $callsFile -Value "$callNo`:$activeName" -Encoding UTF8
 
+Add-Content -Path (Join-Path $root 'args.txt') -Value (($args -join ' ') -replace '\s+', ' ') -Encoding UTF8
+
 $mode = if (Test-Path $modeFile) { (Get-Content $modeFile -Raw -Encoding UTF8).Trim() } else { 'all-ineligible' }
 if ($mode -eq 'mixed') {
     if ($callNo -eq 1) {
         Write-Output 'Individual quota reached for model X. Resets in 2h'
+        Write-Output 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Resets in 2h.","status":"RESOURCE_EXHAUSTED","error_code":429,"retryable":true}'
         exit 1
     }
     if ($callNo -eq 2) {
@@ -147,6 +150,33 @@ if ($mode -eq 'mixed') {
         exit 1
     }
     Write-Output 'REPORT #001 sent'
+    exit 0
+}
+if ($mode -eq 'quota-no-reset') {
+    Write-Output 'AGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429)","status":"RESOURCE_EXHAUSTED","error_code":429,"retryable":true}'
+    if ($callNo -gt 5) { Write-Output 'REPORT #999 sent' }
+    exit 1
+}
+if ($mode -eq 'quota-prose') {
+    Write-Output 'The weekly quota screen resets in one week.'
+    Write-Output 'BLOCKED: need a decision about the 5-hour limit text'
+    if ($callNo -gt 5) { Write-Output 'REPORT #999 sent' }
+    exit 0
+}
+if ($mode -eq 'network-after-report') {
+    $channelFile = Join-Path (Get-Location).Path 'CHANNEL.md'
+    $text = [System.IO.File]::ReadAllText($channelFile)
+    [System.IO.File]::WriteAllText($channelFile, ($text -replace '(?m)^TURN:\s*GEMINI', 'TURN: CLAUDE'))
+    $mode = 'network-always'
+}
+if ($mode -eq 'network-always' -or ($mode -eq 'network-once' -and $callNo -eq 1)) {
+    Write-Output 'Adding the weekly quota screen.'
+    Write-Output 'error: There was a network issue connecting to the server, please try again. (response may be truncated)'
+    Write-Output 'AGY_ERROR: {"short_error":"request failed: dial tcp: lookup example.invalid: no such host","status":"UNKNOWN","error_code":2,"retryable":true}'
+    exit 3
+}
+if ($mode -eq 'network-once') {
+    Write-Output 'REPORT #002 sent'
     exit 0
 }
 Write-Output 'Eligibility check failed: Your current account is not eligible for Antigravity. Verify your account to continue.'
@@ -237,6 +267,91 @@ exit 1
         $run3.Code -eq 15 -and
         ($run3.Lines[-1] -match '^BLOCKED: no eligible account')
     ) "code=$($run3.Code) last=$($run3.Lines[-1])`n$($run3.Text)"
+
+    # Network scenarios use the .ps1 fake directly: cmd.exe would cut the multi-line resume prompt
+    $env:LEADER_OF_GEMINI_TEST_AGY_PATH = $fakePs1
+    $argsFile = Join-Path $testRoot 'args.txt'
+    $netFile = Join-Path $testRoot 'net-down.txt'
+    foreach ($p in 'p1', 'p2') {
+        Set-FakeMainLogin $p
+        $null = Invoke-Script $accountScript @('save', '-Name', $p)
+    }
+    $null = Invoke-Script $accountScript @('switch', '-Name', 'p1')
+
+    # Scenario 4: connection lost, two failed probes, back -> resumes with --continue on the same account
+    [System.IO.File]::WriteAllText($modeFile, 'network-once', $utf8)
+    Set-Content -Path $netFile -Value 2
+    Remove-Item $callsFile, $argsFile -Force -ErrorAction SilentlyContinue
+    $run4 = Invoke-Script $geminiScript @('-Prompt', 'run scenario 4', '-NetworkRetrySec', '1')
+    $st4 = Get-Content $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $calls4 = @(Get-Content $callsFile -Encoding UTF8 | Where-Object { $_ })
+    $args4 = @(Get-Content $argsFile -Encoding UTF8 | Where-Object { $_ })
+    $marked4 = @($st4.accounts | Where-Object { $_.resetsAt -or ($_.PSObject.Properties['ineligible'] -and $_.ineligible) })
+    Assert-Case 'scenario 4 resumes after the network returns' (
+        $run4.Code -eq 0 -and
+        ($calls4 -join ',') -eq '1:p1,2:p1' -and
+        $args4[0] -notmatch '--continue' -and
+        $args4[1] -match '--continue' -and
+        $args4[1] -match 'interrupted by a network error.*run scenario 4' -and
+        $run4.Text -match 'NETWORK: back after' -and
+        (Get-Content $netFile -Raw).Trim() -eq '0' -and
+        $st4.active -eq 'p1' -and
+        $marked4.Count -eq 0
+    ) "code=$($run4.Code) calls=$($calls4 -join ',') args=$($args4 -join ' | ')`n$($run4.Text)"
+
+    # Scenario 5: the network does not return in time -> exit 16
+    [System.IO.File]::WriteAllText($modeFile, 'network-always', $utf8)
+    Set-Content -Path $netFile -Value 99
+    Remove-Item $callsFile -Force -ErrorAction SilentlyContinue
+    $run5 = Invoke-Script $geminiScript @('-Prompt', 'run scenario 5', '-NetworkRetrySec', '1', '-NetworkWaitHours', '0')
+    Assert-Case 'scenario 5 exits 16 when the network stays down' (
+        $run5.Code -eq 16 -and
+        @(Get-Content $callsFile | Where-Object { $_ }).Count -eq 1 -and
+        $run5.Lines[-1] -match '^BLOCKED: network still down'
+    ) "code=$($run5.Code)`n$($run5.Text)"
+
+    # Scenario 6: host reachable but agy keeps failing -> stops after the retry limit
+    Remove-Item $callsFile, $netFile -Force -ErrorAction SilentlyContinue
+    $run6 = Invoke-Script $geminiScript @('-Prompt', 'run scenario 6', '-NetworkRetrySec', '1', '-NetworkMaxRetries', '2')
+    Assert-Case 'scenario 6 exits 16 after the retry limit' (
+        $run6.Code -eq 16 -and
+        @(Get-Content $callsFile | Where-Object { $_ }).Count -eq 3
+    ) "code=$($run6.Code)`n$($run6.Text)"
+
+    # Scenario 7: connection lost after the report reached the channel -> no second run
+    $channelFile = Join-Path $projDir 'CHANNEL.md'
+    $channelText = [System.IO.File]::ReadAllText($channelFile) -replace '(?m)^TURN:[^\r\n]*', 'TURN: GEMINI'
+    [System.IO.File]::WriteAllText($channelFile, $channelText, $utf8)
+    [System.IO.File]::WriteAllText($modeFile, 'network-after-report', $utf8)
+    Remove-Item $callsFile -Force -ErrorAction SilentlyContinue
+    $run7 = Invoke-Script $geminiScript @('-NetworkRetrySec', '1', '-NetworkMaxRetries', '1')
+    Assert-Case 'scenario 7 does not rerun when the report was already sent' (
+        $run7.Code -eq 0 -and
+        @(Get-Content $callsFile | Where-Object { $_ }).Count -eq 1 -and
+        $run7.Text -match 'nothing to resume'
+    ) "code=$($run7.Code)`n$($run7.Text)"
+
+    # Scenario 8: prose about quotas is not a quota error -> no rotation, no account marked
+    [System.IO.File]::WriteAllText($modeFile, 'quota-prose', $utf8)
+    Remove-Item $callsFile -Force -ErrorAction SilentlyContinue
+    $run8 = Invoke-Script $geminiScript @('-Prompt', 'run scenario 8')
+    $st8 = Get-Content $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-Case 'scenario 8 ignores quota words in prose' (
+        $run8.Code -eq 0 -and
+        @(Get-Content $callsFile | Where-Object { $_ }).Count -eq 1 -and
+        @($st8.accounts | Where-Object { $_.resetsAt }).Count -eq 0
+    ) "code=$($run8.Code)`n$($run8.Text)"
+
+    # Scenario 9: quota error without a reset time -> every account marked once, then exit 13 (no endless switching)
+    [System.IO.File]::WriteAllText($modeFile, 'quota-no-reset', $utf8)
+    Remove-Item $callsFile -Force -ErrorAction SilentlyContinue
+    $run9 = Invoke-Script $geminiScript @('-Prompt', 'run scenario 9', '-QuotaWaitHours', '1')
+    $st9 = Get-Content $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert-Case 'scenario 9 marks accounts when the quota error has no reset time' (
+        $run9.Code -eq 13 -and
+        @(Get-Content $callsFile | Where-Object { $_ }).Count -eq 2 -and
+        @($st9.accounts | Where-Object { $_.resetsAt }).Count -eq 2
+    ) "code=$($run9.Code)`n$($run9.Text)"
 } finally {
     $env:LEADER_OF_GEMINI_TEST_ROOT = $prevTestRoot
     $env:LEADER_OF_GEMINI_TEST_AGY = $prevTestAgy

@@ -20,6 +20,26 @@ function Test-ModelTestMode {
     return (-not [string]::IsNullOrWhiteSpace($env:LEADER_OF_GEMINI_TEST_ROOT))
 }
 
+# True if the Google API host answers (any HTTP status counts as reachable).
+# Test mode never touches the network: net-down.txt in the test root holds the number of failing probes left.
+function Test-GoogleApi {
+    if (Test-ModelTestMode) {
+        $downFile = Join-Path $env:LEADER_OF_GEMINI_TEST_ROOT 'net-down.txt'
+        if (-not (Test-Path $downFile)) { return $true }
+        $left = [int](Get-Content $downFile -Raw)
+        if ($left -le 0) { return $true }
+        Set-Content -Path $downFile -Value ($left - 1)
+        return $false
+    }
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $null = Invoke-WebRequest 'https://daily-cloudcode-pa.googleapis.com' -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop
+        return $true
+    } catch {
+        return ($null -ne $_.Exception.Response)
+    }
+}
+
 function Get-ConfigFilePath {
     if (Test-ModelTestMode) {
         return (Join-Path $env:LEADER_OF_GEMINI_TEST_ROOT 'config.json')
