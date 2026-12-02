@@ -1,0 +1,107 @@
+# Shared helper functions used by model.ps1, run-gemini.ps1, and account.ps1.
+# Loaded via dot-source; must NOT contain a param() block (would override caller parameters).
+
+# agy lookup order: test override (test mode only) -> %LOCALAPPDATA%\agy\bin\agy.exe -> Claude package path -> PATH (Get-Command)
+function Get-AgyPath {
+    if ((Test-ModelTestMode) -and -not [string]::IsNullOrWhiteSpace($env:LEADER_OF_GEMINI_TEST_AGY_PATH)) {
+        if (Test-Path $env:LEADER_OF_GEMINI_TEST_AGY_PATH) { return $env:LEADER_OF_GEMINI_TEST_AGY_PATH }
+        return $null
+    }
+    $candidates = @(Join-Path $env:LOCALAPPDATA 'agy\bin\agy.exe') +
+        @(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Packages\Claude_*\LocalCache\Local\agy\bin\agy.exe') -ErrorAction SilentlyContinue | ForEach-Object FullName)
+    $found = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if ($found) { return $found }
+    $cmdInfo = Get-Command agy -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cmdInfo) { return $cmdInfo.Source }
+    return $null
+}
+
+function Test-ModelTestMode {
+    return (-not [string]::IsNullOrWhiteSpace($env:LEADER_OF_GEMINI_TEST_ROOT))
+}
+
+function Get-ConfigFilePath {
+    if (Test-ModelTestMode) {
+        return (Join-Path $env:LEADER_OF_GEMINI_TEST_ROOT 'config.json')
+    }
+    return (Join-Path $env:LOCALAPPDATA 'leader-of-gemini\config.json')
+}
+
+function Read-ConfigModel {
+    $path = Get-ConfigFilePath
+    $result = [pscustomobject]@{ Model = ''; Data = $null; Warning = ''; Path = $path }
+    if (-not (Test-Path $path)) { return $result }
+    try {
+        $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        if ([string]::IsNullOrWhiteSpace($raw)) { return $result }
+        $data = $raw | ConvertFrom-Json -ErrorAction Stop
+        $result.Data = $data
+        if ($data -and $data.PSObject.Properties['model']) {
+            $result.Model = "$($data.model)".Trim()
+        }
+    } catch {
+        $result.Warning = "WARNING: config.json is malformed and was ignored ($path)"
+    }
+    return $result
+}
+
+# Priority order: -Model > $env:LEADER_OF_GEMINI_MODEL > config.json > none (agy default)
+function Resolve-Model {
+    param([string]$ParamModel = '')
+
+    $cfg = Read-ConfigModel
+    $cleanParam = "$ParamModel".Trim()
+    if ($cleanParam) {
+        return [pscustomobject]@{ Model = $cleanParam; Source = '-Model'; ConfigModel = $cfg.Model; Warning = $cfg.Warning }
+    }
+
+    $cleanEnv = "$env:LEADER_OF_GEMINI_MODEL".Trim()
+    if ($cleanEnv) {
+        return [pscustomobject]@{ Model = $cleanEnv; Source = 'env'; ConfigModel = $cfg.Model; Warning = $cfg.Warning }
+    }
+
+    if ($cfg.Model) {
+        return [pscustomobject]@{ Model = $cfg.Model; Source = 'config'; ConfigModel = $cfg.Model; Warning = $cfg.Warning }
+    }
+
+    return [pscustomobject]@{ Model = ''; Source = 'default'; ConfigModel = ''; Warning = $cfg.Warning }
+}
+
+function Write-ConfigModel([string]$ModelId) {
+    $cfg = Read-ConfigModel
+    $path = $cfg.Path
+    $dir = Split-Path -Parent $path
+    New-Item -ItemType Directory -Force $dir | Out-Null
+
+    $obj = if ($cfg.Data -is [System.Management.Automation.PSCustomObject]) {
+        $cfg.Data
+    } else {
+        [pscustomobject]@{}
+    }
+    if ($obj.PSObject.Properties['model']) {
+        $obj.model = $ModelId
+    } else {
+        $obj | Add-Member -MemberType NoteProperty -Name 'model' -Value $ModelId
+    }
+
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $json = $obj | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText($path, $json + "`n", $utf8)
+}
+
+function Remove-ConfigModel {
+    $cfg = Read-ConfigModel
+    $path = $cfg.Path
+    if (-not (Test-Path $path)) { return }
+
+    if ($cfg.Data -is [System.Management.Automation.PSCustomObject]) {
+        $otherProps = @($cfg.Data.PSObject.Properties | Where-Object { $_.Name -ne 'model' })
+        if ($otherProps.Count -gt 0) {
+            $cfg.Data.PSObject.Properties.Remove('model')
+            $utf8 = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText($path, ($cfg.Data | ConvertTo-Json -Depth 4) + "`n", $utf8)
+            return
+        }
+    }
+    Remove-Item -Path $path -Force -ErrorAction SilentlyContinue
+}
