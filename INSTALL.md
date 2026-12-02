@@ -20,11 +20,11 @@
      ```powershell
      git clone https://github.com/takaotr/leader-of-gemini "$HOME\.claude\skills\leader-of-gemini"
      ```
-   - If it already exists **and is a git clone** (`git -C "$HOME\.claude\skills\leader-of-gemini" rev-parse` succeeds):
+   - If it already exists **and is a git clone** (it contains a `.git` folder):
      ```powershell
      git -C "$HOME\.claude\skills\leader-of-gemini" pull
      ```
-   - If it already exists but is **not** a git clone (an older manual install): rename it to `leader-of-gemini.backup-<yyyyMMdd-HHmmss>` in the same `skills` folder, then clone as above. Tell the user where the backup is.
+   - If it already exists but is **not** a git clone (an older manual install): move it to `$HOME\.claude\backups\leader-of-gemini-<yyyyMMdd-HHmmss>` (create `backups` if needed), then clone as above. Tell the user where the backup is. **Never keep the backup inside `skills`** — Claude Code would load it as a second, outdated skill.
 
 4. **Run the setup script:**
    ```powershell
