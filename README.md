@@ -4,6 +4,8 @@
 
 A Claude Code skill where Claude acts as project manager, researcher, and reviewer while Gemini (Antigravity CLI `agy`) writes the code.
 
+> **Beta (v0.1.0).** One small project (Vite + React) has been built end to end with this skill's current workflow on Windows 11. Not yet tried live: installation on a clean machine, setup in an existing project, and account rotation and network recovery in this version (covered by automated tests with a fake `agy`). Quota, eligibility, and network handling rely on `agy`'s error messages, so an `agy` update can break them. Please report problems in [Issues](https://github.com/takaotr/leader-of-gemini/issues).
+
 ## How It Works
 
 ```text
@@ -28,6 +30,7 @@ A Claude Code skill where Claude acts as project manager, researcher, and review
 - **Ready-to-code research notes:** Claude researches unfamiliar APIs, library versions, and design specs beforehand into `.ai/research/*.md` so Gemini does not guess.
 - **Built-in review tools:** `check.ps1` (diff summary, test/lint/risk checks, asset sizes, HTTP status), `responsive-check.mjs` (responsive Playwright checks), `collage.ps1`, `schema-diff.php`, `text-compare.mjs`, and `detect-project.ps1`.
 - **Multi-account quota rotation:** Automatically rotates among your own Google account profiles in Windows Credential Manager when an account hits a quota limit, and waits cleanly when all accounts are cooling down.
+- **Network recovery:** If the connection drops mid-run, `run-gemini.ps1` waits for it to return and resumes where Gemini left off.
 - **Per-session activation prompt:** A `SessionStart` hook asks at the beginning of each new chat (in the user's language) whether to use `leader-of-gemini` in that project—it never hijacks unrelated sessions.
 - **Permission guardrails:** Configures `agy` with an allow/deny rule set (`templates/agy-settings.json`) and adds the required Claude Code allow rules and hook without overwriting your existing settings.
 

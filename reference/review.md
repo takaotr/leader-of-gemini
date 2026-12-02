@@ -42,6 +42,7 @@ Handoff, setup, or architecture docs (`handoff.md`, etc.) may contain nonexisten
 ## Visual checks and device responsiveness
 
 - Perform visual checks during UI phases (screenshot `scale` 0.5).
+- **Test the right app:** start local servers on a free port with strict binding (Vite: `--port <free> --strictPort`) and confirm the page `<title>` before testing. Another local app may already answer on a common port (`4173`, `5173`, `8000`) with HTTP 200.
 - **Device responsiveness:** run `node .ai\responsive-check.mjs` (default widths `320/375/768/1024/1440` px; loads Playwright from npx cache, runs headless with touch emulation). It reports:
   - horizontal overflow,
   - touch targets narrower than `44x44` (`::after` hit-area expansion is accounted for),

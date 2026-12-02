@@ -4,6 +4,8 @@
 
 Claude'un proje yöneticisi, araştırmacı ve kontrolör olarak yönettiği; Gemini'nin (Antigravity CLI `agy`) kodu yazdığı bir Claude Code skill'i.
 
+> **Beta (v0.1.0).** Bu skill'in güncel akışıyla Windows 11'de küçük bir proje (Vite + React) baştan sona yapıldı. Canlıda henüz denenmeyenler: temiz bir bilgisayara kurulum, mevcut bir projeye kurulum, bu sürümde hesap rotasyonu ve ağ kopmasından kurtarma (son ikisinin sahte `agy` ile otomatik testleri var). Kota, hesap doğrulama ve ağ hatalarının yönetimi `agy`'nin hata mesajlarına dayanır; bir `agy` güncellemesi bunları bozabilir. Sorunları [Issues](https://github.com/takaotr/leader-of-gemini/issues) bölümüne yazabilirsiniz.
+
 ## Nasıl Çalışır
 
 ```text
@@ -28,6 +30,7 @@ Claude'un proje yöneticisi, araştırmacı ve kontrolör olarak yönettiği; Ge
 - **Kodlamaya hazır araştırma notları:** Claude bilinmeyen API'leri, kütüphane sürümlerini ve tasarım ölçülerini önceden araştırıp `.ai/research/*.md` dosyalarına yazar; Gemini tahmin yürütmez.
 - **Yerleşik inceleme araçları:** `check.ps1` (diff özeti, test/lint/risk taraması, asset boyutları, HTTP durumları), `responsive-check.mjs` (Playwright duyarlı tasarım kontrolü), `collage.ps1`, `schema-diff.php`, `text-compare.mjs` ve `detect-project.ps1`.
 - **Çoklu hesap kota rotasyonu:** Bir hesap kotaya takıldığında Windows Credential Manager'daki kendi Google hesap profilleriniz arasında otomatik geçiş yapar; tüm hesaplar doluysa açılış saatine kadar bekler.
+- **Ağ kopmasından kurtarma:** Çalışma sırasında bağlantı koparsa `run-gemini.ps1` geri gelmesini bekler ve Gemini'yi kaldığı yerden sürdürür.
 - **Sohbet başı onay sorusu:** `SessionStart` hook'u her yeni sohbetin başında kullanıcının kendi dilinde bu projede `leader-of-gemini` kullanılıp kullanılmayacağını sorar; ilgisiz sohbetlere kendiliğinden girmez.
 - **İzin korkulukları:** `agy` için izin/yasak kurallarını (`templates/agy-settings.json`) birleştirir ve mevcut ayarlarınızı bozmadan gerekli Claude Code izin kuralları ile hook'u ekler.
 

@@ -91,13 +91,13 @@ Review verdicts are `✅ APPROVED` (closes phase; use `-Archive` + new `-Phase` 
 - **Do not trust passing tests alone.** Generate critical output yourself: short PHP/Node scripts, `curl`, or headless browser checks (e.g., a nested `<a>` bug in a formatter was only caught in a browser while 74 tests passed).
 - **Read the full diff of every commit** (`git show --format= <hash> -- app resources ...`); write the output to a file and inspect it.
 - Be concrete on UI/design tasks with Gemini (color tokens, fonts, px sizes). Ask for short reports (≤ 40 lines, commit hashes, summary outputs).
-- **Two-round rule (Claude intervention):** if the same finding remains unresolved after two `🔧 CHANGES REQUESTED` rounds, do not send a third round—Claude fixes the code directly while `TURN: CLAUDE`, makes a separate commit `fix(fN): claude fix - <topic>`, gets tests/lint/static analysis green, posts a `NOTE` to the channel, and tells the user in one line upon phase approval.
-- **Carry over minor findings without spending a round:** if a phase is nearly clean and only minor issues remain, issue `✅ APPROVED` and make those items the first commit of the next phase.
+- **Two-round rule (Claude intervention):** if the same finding remains unresolved after two `🔧 CHANGES REQUESTED` rounds, do not send a third round—Claude fixes the code directly while `TURN: CLAUDE`, makes a separate commit `fix(fN): claude fix - <topic>`, gets tests/lint/static analysis green, posts a `NOTE` to the channel, and tells the user in one line upon phase approval. Small doc-only fixes (e.g., a wrong README line) Claude may make directly in a separate commit, without waiting two rounds.
+- **Carry over minor findings without spending a round:** if only `[MINOR]` issues remain, issue `✅ APPROVED` and make them the first commit of the next phase. **Never approve with an open `[CRITICAL]` or `[MAJOR]`** — send `🔧 CHANGES REQUESTED`.
 - **Split large refactors into pieces** (A→B→C→D, each piece in its own commit). Small fixes can be bundled with the next piece in one round.
 
 ## Troubleshooting and Permissions
 
-- **Troubleshooting:** whenever `run-gemini.ps1` (exit `10`–`15`; `15` = no eligible account) or `wait.ps1` (exit `4`/`5`) returns an unexpected exit code or error, read **[reference/troubleshooting.md](reference/troubleshooting.md)** (quotas, account switching, network errors, ineligible accounts, watchdog, long-running processes, PC reboot, running two projects).
+- **Troubleshooting:** whenever `run-gemini.ps1` (exit `10`–`16`) or `wait.ps1` (exit `4`/`5`) returns an unexpected exit code or error, read **[reference/troubleshooting.md](reference/troubleshooting.md)** (quotas, account switching, network errors, ineligible accounts, watchdog, long-running processes, PC reboot, running two projects).
 - **Permissions:** on permission denials or `agy` config issues, read **[reference/permissions.md](reference/permissions.md)** (`agy` + Claude Code rules, regex notes, permission testing, fallback UI mode).
 
 ## Core Rules Given to Gemini in Every Project (in Template)
