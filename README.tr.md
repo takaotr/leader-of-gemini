@@ -4,8 +4,6 @@
 
 Claude'un proje yöneticisi, araştırmacı ve kontrolör olarak yönettiği; Gemini'nin (Antigravity CLI `agy`) kodu yazdığı bir Claude Code skill'i.
 
-> **Beta (v0.1.0).** Bu skill'in güncel akışıyla Windows 11'de küçük bir proje (Vite + React) baştan sona yapıldı. Canlıda henüz denenmeyenler: temiz bir bilgisayara kurulum, mevcut bir projeye kurulum, bu sürümde hesap rotasyonu ve ağ kopmasından kurtarma (son ikisinin sahte `agy` ile otomatik testleri var). Kota, hesap doğrulama ve ağ hatalarının yönetimi `agy`'nin hata mesajlarına dayanır; bir `agy` güncellemesi bunları bozabilir. Sorunları [Issues](https://github.com/takaotr/leader-of-gemini/issues) bölümüne yazabilirsiniz.
-
 ## Nasıl Çalışır
 
 ```text

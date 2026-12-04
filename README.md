@@ -4,8 +4,6 @@
 
 A Claude Code skill where Claude acts as project manager, researcher, and reviewer while Gemini (Antigravity CLI `agy`) writes the code.
 
-> **Beta (v0.1.0).** One small project (Vite + React) has been built end to end with this skill's current workflow on Windows 11. Not yet tried live: installation on a clean machine, setup in an existing project, and account rotation and network recovery in this version (covered by automated tests with a fake `agy`). Quota, eligibility, and network handling rely on `agy`'s error messages, so an `agy` update can break them. Please report problems in [Issues](https://github.com/takaotr/leader-of-gemini/issues).
-
 ## How It Works
 
 ```text
